@@ -1,0 +1,11 @@
+/build/
+/bench/obj/
+/bench/bin/
+__pycache__/
+/gui/obj/
+/gui/bin/
+.DS_Store
+*.py[cod]
+*.bundle
+.env
+.env.*

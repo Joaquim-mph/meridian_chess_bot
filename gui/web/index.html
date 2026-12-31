@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Meridian</title>
+<style>/* STYLE */</style>
+<body>
+<header>
+  <div class="brand"><span data-icon="logo"></span>Meridian</div>
+  <nav aria-label="Game controls">
+    <button id="import" data-icon="download">Import</button>
+    <button id="export" data-icon="upload">Export</button>
+    <i></i>
+    <button id="flip" class="square" title="Flip board (F)" data-icon="flip"></button>
+    <button id="restart" class="square" title="Restart game" data-icon="restart"></button>
+    <button id="new" data-icon="plus" hidden>New game</button>
+  </nav>
+</header>
+<main>
+  <section id="table" aria-label="Chessboard">
+    <div id="north" class="seat"></div>
+    <div id="rail" aria-hidden="true"><div></div></div>
+    <div id="board" role="group" aria-label="Chessboard"></div>
+    <div id="south" class="seat"></div>
+  </section>
+  <aside>
+    <section class="panel" id="setup">
+      <h1>Game setup</h1>
+      <div id="players">
+        <div class="player" id="white"></div>
+        <button class="square" id="swap" data-icon="swap" title="Switch players"></button>
+        <div class="player" id="black"></div>
+      </div>
+      <div id="control">
+        <h3 data-icon="clock">Time control</h3>
+        <div id="times"></div>
+      </div>
+      <button class="primary" id="start" data-icon="play">Start game</button>
+    </section>
+    <section class="panel" id="game" hidden>
+      <div class="row"><h2 data-icon="list">Moves</h2><button id="options" class="square" data-icon="settings" title="Player settings"></button></div>
+      <div id="status" role="status"></div>
+      <div id="history"></div>
+      <div id="navigation">
+        <button title="First position (Home)" data-icon="first" data-step="-Infinity"></button>
+        <button title="Previous move (←)" data-icon="back" data-step="-1"></button>
+        <button title="Next move (→)" data-icon="next" data-step="1"></button>
+        <button title="Latest position (End)" data-icon="last" data-step="Infinity"></button>
+      </div>
+      <button id="pause"></button>
+    </section>
+    <section class="panel" id="analysis">
+      <div class="row"><h2 data-icon="chart">Analysis</h2><button id="toggle" role="switch" aria-checked="true" title="Live analysis"></button></div>
+      <div id="readout">
+        <div class="row metrics"><strong id="score">0.00</strong><span id="source">Meridian</span><span id="depth"></span></div>
+        <div id="pv" title="Principal variation"></div>
+      </div>
+    </section>
+  </aside>
+</main>
+<dialog id="modal" aria-labelledby="dialogTitle"></dialog>
+<div id="notice" role="status" hidden></div>
+<script>/* SCRIPT */</script>
+</body>
+</html>
