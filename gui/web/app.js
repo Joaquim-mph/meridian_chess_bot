@@ -4,11 +4,11 @@ const sides=['w','b']
 const names={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'}
 const defaults=id=>({id,ms:750,depth:0,threads:1,hash:32,scale:100})
 const seats={w:defaults('human'),b:defaults('meridian')}
-const catalog=[{id:'human',name:'Human',author:'Local player'},
-  {id:'meridian',name:'Meridian',author:'Built-in UCI engine'}, ...BOTS]
+const catalog=[{id:'human',name:'Human',author:'Local player'}, MERIDIAN, ...BOTS]
 const byId=new Map(catalog.map(p=>[p.id,p]))
-const player=c=>byId.get(seats[c].id)
-const human=c=>seats[c].id==='human'
+let replay=null
+const player=c=>replay ? replay[c] : byId.get(seats[c].id)
+const human=c=>!replay && seats[c].id==='human'
 const presets=[[1,0],[3,2],[5,0],[10,0],[15,10]]
 let minutes=5, increment=0, flipped=false, manualFlip=false, live=true
 let state='setup', game=new Match(minutes*60000)
@@ -125,12 +125,16 @@ function paintHistory() {
   el('pause').className=state==='running'?'':'primary'
   el('pause').innerHTML=state==='running'?icon('pause')+'Pause':result?icon('plus')+'New game':
       icon('play')+(reviewing?'Play from here':'Resume')
+  if (replay) {
+    el('pause').disabled=!game.latest
+    el('pause').innerHTML=replay.timer?icon('pause')+'Pause playback':icon('play')+(reviewing?'Play moves':'Replay')
+  }
 }
 
 function render() {
   el('setup').hidden=state!=='setup'
   el('game').hidden=state==='setup'
-  el('new').hidden=state==='setup'
+  el('new').hidden=state==='setup' || !!replay
   if (state==='setup') setup()
   else paintHistory()
   seatInfo(flipped?'w':'b','north')
@@ -235,7 +239,7 @@ el('board').onclick=e=>{
 
 function showRail() {
   el('rail').firstElementChild.style.height=(50+45*Math.tanh(lastScore/450))+'%'
-  el('rail').style.visibility=live?'visible':'hidden'
+  el('rail').style.visibility=live && !replay?'visible':'hidden'
 }
 function stop(slot) {
   delete jobs[slot]
@@ -287,6 +291,7 @@ function analyze() {
 }
 function turn() {
   render()
+  if (replay) return
   analyze()
   const c=game.chess.turn()
   if (state==='running' && !human(c)) request(c,seats[c])
@@ -296,6 +301,7 @@ function engineError(text) {
   message(text)
 }
 window.receive=data=>{
+  if (data.tournament) return tournaments.receive(data.tournament)
   if (data.error) { message(data.error); return }
   if ('import' in data) { if (el('notation')) el('notation').value=data.import; return }
   const {slot,id,line}=data, job=jobs[slot]
@@ -377,6 +383,7 @@ function reset(start=initialFen) {
 }
 function navigate(index) {
   if (state==='setup') return
+  if (replay) tournaments.stopPlayback()
   pause()
   game.cursor=Math.min(game.latest,Math.max(0,index))
   unselect()
@@ -444,21 +451,23 @@ function input(key,label,value,min,max,step=1) {
   return `<label>${label}<input required id="${key}" type="number" min="${min}" max="${max}" step="${step}" value="${value}"></label>`
 }
 function tune(c) {
-  const config=seats[c]
+  tuneEngine(seats[c],colorName(c)+' engine',finishSettings)
+}
+function tuneEngine(config,title,done,tournament=false) {
   const uci=config.id==='meridian'
   const fields=uci?
     input('ms','Move time (ms) · 0 uses game clock',config.ms,0,600000)+
     input('depthCap','Depth limit · 0 for automatic',config.depth,0,100)+
-    '<div class="row">'+input('threads','Threads',config.threads,1,16)+input('hash','Hash (MiB)',config.hash,1,512)+'</div>':
+    '<div class="row">'+(tournament?'':input('threads','Threads',config.threads,1,16))+input('hash','Hash (MiB)',config.hash,1,512)+'</div>':
     input('scale','Reported clock (%)',config.scale,1,200)+
     '<p>Challenge bots choose their own search limits. This scales the remaining time they see. The game clock still runs at normal speed.</p>'
-  dialog(colorName(c)+' engine',`<h3>${escapeText(player(c).name)}</h3>
+  dialog(title,`<h3>${escapeText(byId.get(config.id).name)}</h3>
     ${playerNotes[config.id]?'<p>'+playerNotes[config.id]+'</p>':''}<form>${fields}
     <footer><button class="primary">Apply settings</button></footer></form>`)
   modal.querySelector('form').onsubmit=e=>{
     e.preventDefault()
     for (const field of modal.querySelectorAll('input')) config[field.id==='depthCap'?'depth':field.id]=field.valueAsNumber
-    finishSettings()
+    done()
   }
 }
 function setTime(m,s) {
@@ -478,6 +487,7 @@ function customTime() {
   }
 }
 function transfer(read) {
+  if (replay) tournaments.stopPlayback()
   pause()
   dialog(read?'Import game':'Export game',
     (read?'<p>Paste a PGN game or FEN position, or open a file. Importing replaces the current game.</p>':
@@ -490,7 +500,7 @@ function transfer(read) {
   let format='pgn'
   function update() {
     const control=minutes ? minutes*60+'+'+increment : '-'
-    box.value=format==='fen'?game.frame.fen:game.pgn(player('w').name,player('b').name,control)
+    box.value=format==='fen'?game.frame.fen:replay?.pgn ?? game.pgn(player('w').name,player('b').name,control)
     modal.querySelectorAll('.formats button').forEach(b=>b.classList.toggle('chosen',format===b.textContent.toLowerCase()))
   }
   if (!read) {
@@ -530,7 +540,7 @@ function orient() {
 }
 el('swap').onclick=()=>{ [seats.w,seats.b]=[seats.b,seats.w]; unselect(); orient(); render() }
 el('start').onclick=resume
-el('pause').onclick=()=>state==='running'?pause():resume()
+el('pause').onclick=()=>replay?tournaments.playback():state==='running'?pause():resume()
 el('options').onclick=playerSettings
 el('restart').onclick=()=>{
   if (state==='setup') return reset()
@@ -550,7 +560,7 @@ el('history').onclick=e=>{
 }
 for (const b of el('navigation').children) b.onclick=()=>navigate(game.cursor+Number(b.dataset.step))
 window.onkeydown=e=>{
-  if (modal.open || e.metaKey || e.ctrlKey || e.altKey) return
+  if (el('play').hidden || modal.open || e.metaKey || e.ctrlKey || e.altKey) return
   const delta={ArrowLeft:-1,ArrowRight:1,Home:-Infinity,End:Infinity}[e.key]
   if (delta) navigate(game.cursor+delta)
   else if (e.key.toLowerCase()==='f') el('flip').click()

@@ -25,6 +25,13 @@ def summarize(lines):
     if len(scores) > 1:
         se = statistics.stdev(scores) / math.sqrt(len(scores))
         print(f"(paired SE {se:.1%})", end=" ")
+        # Transform the opening-level score interval, keeping colors paired.
+        p = statistics.mean(scores)
+        lo, hi = p - 1.96 * se, p + 1.96 * se
+        if 0 < lo < hi < 1:
+            def elo(x):
+                return 400 * math.log10(x / (1 - x))
+            print(f"{elo(p):+.0f} Elo (approx. 95% {elo(lo):+.0f} to {elo(hi):+.0f})", end=" ")
     print(dict(collections.Counter(row[3] for row in games)))
 
 

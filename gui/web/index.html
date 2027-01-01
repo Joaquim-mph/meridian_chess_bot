@@ -8,7 +8,9 @@
 <body>
 <header>
   <div class="brand"><span data-icon="logo"></span>Meridian</div>
-  <nav aria-label="Game controls">
+  <nav id="boardNav" aria-label="Game controls">
+    <button id="tournament" data-icon="trophy" title="Tournament">Tournament</button>
+    <button id="archiveBack" data-icon="back" title="Return to tournament" hidden>Back</button>
     <button id="import" data-icon="download">Import</button>
     <button id="export" data-icon="upload">Export</button>
     <i></i>
@@ -16,8 +18,15 @@
     <button id="restart" class="square" title="Restart game" data-icon="restart"></button>
     <button id="new" data-icon="plus" hidden>New game</button>
   </nav>
+  <nav id="tournamentNav" aria-label="Tournament views" hidden>
+    <button data-view="rankings" data-icon="chart" title="Rankings">Rankings</button>
+    <button data-view="tournaments" data-icon="trophy" title="Tournaments">Tournaments</button>
+    <button data-view="games" data-icon="list" title="Games">Games</button>
+    <i></i>
+    <button id="returnBoard" data-icon="back" title="Return to board">Board</button>
+  </nav>
 </header>
-<main>
+<main id="play">
   <section id="table" aria-label="Chessboard">
     <div id="north" class="seat"></div>
     <div id="rail" aria-hidden="true"><div></div></div>
@@ -57,8 +66,10 @@
         <div id="pv" title="Principal variation"></div>
       </div>
     </section>
+    <section class="panel" id="replayStats" hidden></section>
   </aside>
 </main>
+<section id="arena" aria-label="Tournament" hidden></section>
 <dialog id="modal" aria-labelledby="dialogTitle"></dialog>
 <div id="notice" role="status" hidden></div>
 <script>/* SCRIPT */</script>

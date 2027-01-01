@@ -34,6 +34,7 @@ function pieceSVG(code) {
 }
 
 const glyphs = {
+  trophy:'M7 3h10v6a5 5 0 0 1-10 0V3ZM7 5H3v2a5 5 0 0 0 5 5M17 5h4v2a5 5 0 0 1-5 5M12 14v4l-4 3h8l-4-3',
   logo: 'M5 21h14M6 18c0-4 6-4 6-10l-4 4-2 1-3-2 4-7 4-2v3c7 0 9 6 8 13H6ZM8 7h.01',
   download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   upload:'M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5',

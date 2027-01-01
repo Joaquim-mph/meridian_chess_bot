@@ -21,8 +21,14 @@ test: build/test build/meridian
 	build/test
 	python3 tests/uci.py
 
-build/tune: tune/tune.cpp $(HEADERS) | build
+build/tune: tune/tune.cpp tune/archive.hpp $(HEADERS) | build
 	$(CXX) $(FLAGS) $(CXXFLAGS) $< -o $@
+
+build/teacher: tune/teacher.cpp src/search.cpp tune/archive.hpp $(HEADERS) | build
+	$(CXX) $(FLAGS) $(CXXFLAGS) -DMERIDIAN_REVISION=3 $(filter %.cpp,$^) -o $@
+
+build/distill: tune/tune.cpp tune/archive.hpp $(HEADERS) | build
+	$(CXX) $(FLAGS) $(CXXFLAGS) -DMERIDIAN_DISTILL $< -o $@
 
 .PHONY: all test
 
@@ -56,16 +62,17 @@ build/priors: FEATURES = -DMERIDIAN_REVISION=1 -DMERIDIAN_PRIORS
 build/v1: FEATURES = -DMERIDIAN_REVISION=1 -DMERIDIAN_FITTED
 build/blend: FEATURES = -DMERIDIAN_REVISION=1
 build/v2 build/cache: FEATURES = -DMERIDIAN_REVISION=2
+build/v3: FEATURES = -DMERIDIAN_REVISION=3
 build/priors build/v1 build/blend build/v2 build/cache build/v3: src/uci.cpp src/search.cpp $(HEADERS) | build
 	$(CXX) $(FLAGS) $(CXXFLAGS) $(FEATURES) $(filter %.cpp,$^) -o $@
 
 variants: build/priors build/v1 build/blend build/v2 build/cache build/v3
 .PHONY: variants
 
-build/app: gui/App.swift gui/Players.swift | build
+build/app: gui/App.swift gui/Players.swift gui/Tournament.swift | build
 	swiftc -O -module-cache-path build/swift-cache $^ -o $@
 
-build/smoke: gui/Smoke.swift gui/Players.swift | build
+build/smoke: gui/Smoke.swift gui/Players.swift gui/Tournament.swift | build
 	swiftc -module-cache-path build/swift-cache $^ -o $@
 
 build/Meridian.icns: gui/icon.swift gui/icon.svg | build
@@ -95,5 +102,10 @@ play: gui
 
 gui-test: gui build/smoke
 	build/smoke
+	build/smoke --quick
 
-.PHONY: gui play gui-test
+tournament-test: gui build/smoke
+	node gui/tournament-test.mjs
+	build/smoke --tournament
+
+.PHONY: gui play gui-test tournament-test

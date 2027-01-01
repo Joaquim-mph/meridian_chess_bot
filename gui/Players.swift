@@ -16,8 +16,12 @@ final class Player {
     var request: Int?
     var stopped = false
     var configured = false
+    var preparing = false
+    var started: TimeInterval?
+    var deadline: DispatchWorkItem?
+    var stats = Message()
 
-    init(_ slot: String, _ engine: String, send: @escaping (Message) -> Void) throws {
+    init(_ slot: String, _ engine: String, tournament: Bool = false, send: @escaping (Message) -> Void) throws {
         self.slot = slot
         self.engine = engine
         self.send = send
@@ -32,6 +36,11 @@ final class Player {
             } else {
                 task.executableURL = folder.appendingPathComponent("host")
             }
+            if tournament {
+                var env = ProcessInfo.processInfo.environment
+                env["DOTNET_PROCESSOR_COUNT"] = "1"
+                task.environment = env
+            }
             task.arguments = [folder.appendingPathComponent("Chess-Challenge.dll").path, String(number)]
         }
         task.standardInput = input
@@ -45,11 +54,12 @@ final class Player {
             while true {
                 let bytes = stream.availableData
                 if bytes.isEmpty { break }
+                let received = ProcessInfo.processInfo.systemUptime
                 buffer.append(bytes)
                 while let end = buffer.firstIndex(of: 10) {
                     let line = String(decoding: buffer[..<end], as: UTF8.self)
                     buffer.removeSubrange(...end)
-                    queue.async { self.receive(line) }
+                    queue.async { self.receive(line, received) }
                 }
                 if buffer.count > 65536 { break }
             }
@@ -58,19 +68,66 @@ final class Player {
     }
 
     func stop() {
+        deadline?.cancel()
         stopped = true
         request = nil
         if task.isRunning { kill(task.processIdentifier, SIGKILL) }
     }
 
-    func receive(_ line: String) {
+    // Tournament clocks begin after both worker handshakes. Timestamp the
+    // response on the pipe reader, before other games or disk I/O can delay it.
+    func watch(_ ms: Int) {
+        deadline?.cancel()
+        started = ProcessInfo.processInfo.systemUptime
+        let item = DispatchWorkItem { [weak self] in self?.receive("timeout") }
+        deadline = item
+        queue.asyncAfter(deadline:.now() + .milliseconds(ms), execute:item)
+    }
+
+    func prepare(_ data: Message) {
+        request = 0
+        preparing = true
+        watch(20000)
+        if engine == "meridian" {
+            let hash = min(512,max(1,data["hash"] as? Int ?? 32))
+            configured = true
+            write("setoption name Hash value \(hash)\nsetoption name Threads value 1\nisready")
+        }
+    }
+
+    func receive(_ line: String, _ received: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard !stopped, let token = request else { return }
         if line.hasPrefix("info string invalid") { receive("error Invalid position"); return }
-        if line.hasPrefix("bestmove ") || line.hasPrefix("error ") {
+        if started != nil && line.hasPrefix("info ") {
+            let fields = line.split(separator:" ")
+            if fields.count > 2 && fields[1] == "depth" { stats["depth"] = Int(fields[2]) }
+            if fields.count >= 5 && fields[1] == "nodes" {
+                stats["nodes"] = Int(fields[2])
+                stats["searchMs"] = Int(fields[4])
+                if stats["depth"] == nil { stats["depth"] = 0 }
+            }
+            return
+        }
+        let ready = preparing && (line == "ready" || line == "readyok")
+        var reply: Message = ["slot": slot, "id": token, "line": ready ? "ready" : line]
+        if ready || line.hasPrefix("bestmove ") || line.hasPrefix("error ") || line == "timeout" {
             request = nil
-            if line.hasPrefix("error ") { stop() }
+            preparing = false
+            deadline?.cancel()
+            if let start = started {
+                reply["elapsed"] = max(0, (received - start) * 1000)
+                reply.merge(stats) { first, _ in first }
+                stats.removeAll()
+                started = nil
+            }
+            if line.hasPrefix("error ") || line == "timeout" { stop() }
         } else if !line.hasPrefix("info depth ") { return }
-        send(["slot": slot, "id": token, "line": line])
+        send(reply)
+    }
+
+    func write(_ text: String) {
+        do { try input.fileHandleForWriting.write(contentsOf: Data((text + "\n").utf8)) }
+        catch { queue.async { self.receive("error Could not reach engine") } }
     }
 
     func search(_ data: Message, _ token: Int) {
@@ -103,13 +160,15 @@ final class Player {
         } else {
             text = "\(fen)|\(moves)|\(own) \(other) \(initial) \(inc)"
         }
-        do { try input.fileHandleForWriting.write(contentsOf: Data((text + "\n").utf8)) }
-        catch { receive("error Could not reach engine") }
+        if let timeout = data["timeout"] as? Int { watch(timeout) }
+        write(text)
     }
 }
 
 final class Bridge {
     var players: [String: Player] = [:]
+    let tournaments = TournamentHost()
+
     func handle(_ data: Message, send: @escaping (Message) -> Void) {
         guard let slot = data["slot"] as? String, ["w","b","analysis"].contains(slot) else { return }
         if data["op"] as? String == "stop" {
@@ -128,6 +187,10 @@ final class Bridge {
     }
     func submit(_ data: Message, deliver: @escaping (String) -> Void) {
         queue.async {
+            if data["op"] as? String == "tournament" {
+                self.tournaments.handle(data, deliver:deliver)
+                return
+            }
             self.handle(data) { reply in
                 guard let script = response(reply) else { return }
                 DispatchQueue.main.async { deliver(script) }
@@ -139,6 +202,7 @@ final class Bridge {
         queue.sync {
             for player in players.values { player.stop() }
             players.removeAll()
+            tournaments.shutdown()
         }
     }
 }

@@ -2,6 +2,8 @@
 
 A standalone C++20 chess engine for standard chess. The engine includes its own move generator, evaluation, search and king-and-pawn solver. It builds without a chess library, model download or .NET. The match runner and the optional desktop app use the C# tournament framework to run the archived bots.
 
+Revision four scored **68.4%** against the previous engine across 128 paired openings at 16,000 nodes per move. The [optimization report](OPTIMIZATION.md) covers the matches, evaluation training, discarded experiments and reproduction steps.
+
 ## Build and play
 
 From this directory, use a C++20 compiler and Make.
@@ -45,6 +47,8 @@ The GUI and arena compile and run third-party C# code locally. Only run submissi
 
 On macOS, run `make play` here to open the [desktop chessboard](gui/README.md) with independent player selection, clocks, navigation and live analysis. The desktop guide covers dependencies and controls.
 
+Choose [Tournament](gui/README.md#tournament-mode) to benchmark Meridian against the nine strongest archived engines in 90 games. Repeat the event after rebuilding to compare Elo, results and versions, or replay any saved game on the board.
+
 ## Check the build
 
 ```sh
@@ -58,8 +62,8 @@ Python 3.10+ is sufficient for the scripts. The tests cover six perft positions,
 ## Playing design
 
 - [Board](src/board.hpp) combines per-side and per-type bitboards with a square array. Directional half-rays find sliding attacks with bit scans and subtraction. Each branch copies a compact position, updates both full and pawn hashes, and checks king safety. An en passant target enters the repetition key only when a legal capture exists.
-- [Search](src/search.cpp) uses iterative deepening, principal variation search, widening aspiration windows and a four-entry bucketed transposition table. Move ordering combines exchange tests, killers, capture history, quiet history, two previous moves and attacks by cheaper pieces. The search extends critical moves, reduces late moves and verifies those that raise alpha. It prunes with evaluation margins, null moves, razoring and exchange thresholds. Quiescence includes promotions and full evasions when in check.
-- [Evaluation](src/eval.hpp) interpolates middlegame and endgame scores. It considers placement, pawn structure and races, piece mobility, king shelter and pressure, loose pieces and threats. It caches terms that depend only on pawn and king locations. A separate history learns residual score corrections for pawn structures during search.
-- [Endgames](src/kpk.hpp) use a generated table for king and pawn against king. With the pawn side normalized to White and files folded, the solver considers 196,608 states. It propagates wins for the pawn side and replies for the defender until reaching a fixed point. There are 111,282 winning states. The table is built before search, with no external files.
+- [Search](src/search.cpp) uses iterative deepening, principal variation search, widening aspiration windows and a four-entry bucketed transposition table. Move ordering combines exchange tests, killers, capture history, quiet history, continuation histories one, two and four plies back, estimated gains from quiet moves and attacks by cheaper pieces. The search extends critical moves, reduces late moves and verifies those that raise alpha. It prunes with evaluation margins, null moves, razoring and exchange thresholds. Quiescence includes promotions and full evasions when in check.
+- [Evaluation](src/eval.hpp) interpolates middlegame and endgame scores. It considers placement, pawn structure and races, piece mobility, king shelter and pressure, loose pieces and threats. It caches terms that depend only on pawn and king locations. It learns residual score corrections for pawns, piece placement, minor pieces and recent move pairs during search. The weights were fitted to game outcomes and scores from the previous Meridian search.
+- [Endgames](src/kpk.hpp) use a generated table for king and pawn against king. With the pawn side normalized to White and files folded, the solver considers 196,608 states. It propagates wins for the pawn side and replies for the defender until reaching a fixed point. There are 111,282 winning states. The table is built before search, with no external files. For bishop and knight against a bare king, a separate heuristic guides the defending king to a corner of the bishop’s color.
 
-See [the benchmark report](BENCHMARKS.md) for results, controls, lessons from the repository engines, tuning and reproduction instructions.
+See [the revision three benchmark report](BENCHMARKS.md) for results, controls, lessons from the repository engines, tuning and reproduction instructions.

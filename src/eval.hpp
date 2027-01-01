@@ -7,10 +7,11 @@ namespace chess::eval {
 #ifdef MERIDIAN_REVISION
 constexpr int revision=MERIDIAN_REVISION;
 #else
-constexpr int revision=3;
+constexpr int revision=4;
 #endif
 constexpr bool endings=revision>=2;
 constexpr bool aggressive=revision>=3;
+constexpr bool modern=revision>=4;
 // Identical feature extraction for the optimizer and the playing engine.
 // A square table folds the files about the centre, except for pawns
 // (oriented with the friendly king on the right).
@@ -22,7 +23,11 @@ enum Feature {
     MinorThreat, RookThreat, PushThreat, KingPressure, KingAir, Shelter, Storm,
     HalfOpenKing, OpenKing, Doubled, Isolated, Backward, Blocked, Support,
     Phalanx=Support+8, Passed=Phalanx+8, Free=Passed+8,
-    FriendlyKing=Free+8, EnemyKing, ProtectedPasser, Tempo, N
+    FriendlyKing=Free+8, EnemyKing, ProtectedPasser, Tempo, LegacyN,
+    WeakRing=LegacyN, Contact, SafeCheck, DefendedCheck, Hanging, KingThreat,
+    SafePasser, Runway, Unstoppable, ConnectedPasser, Outside, PawnDistance,
+    RookBehind, PawnLever, DoubledIsolated, BishopCenter, KnightPawns, RookPawns,
+    MobilityCurve, N=MobilityCurve+7*8
 };
 
 struct Score {
@@ -93,6 +98,24 @@ constexpr auto priors() {
     w[FriendlyKing]={-2,-7};
     w[EnemyKing]={1,8};
     w[ProtectedPasser]={10,18};
+    w[WeakRing]={14,2};
+    w[Contact]={24,5};
+    w[SafeCheck]={15,5};
+    w[DefendedCheck]={7,3};
+    w[Hanging]={25,23};
+    w[KingThreat]={-3,18};
+    w[SafePasser]={3,9};
+    w[Runway]={4,12};
+    w[Unstoppable]={0,180};
+    w[ConnectedPasser]={6,14};
+    w[Outside]={-1,6};
+    w[PawnDistance]={0,-8};
+    w[RookBehind]={10,19};
+    w[PawnLever]={4,4};
+    w[DoubledIsolated]={-8,-12};
+    w[BishopCenter]={7,4};
+    w[KnightPawns]={2,4};
+    w[RookPawns]={-2,-3};
     return w;
 }
 #ifdef MERIDIAN_PRIORS
@@ -101,7 +124,7 @@ inline constexpr auto weights=priors();
 #include "weights.hpp"
 constexpr auto combine() {
     auto w=priors();
-    for (int i=0;i<N;++i) {
+    for (int i=0;i<LegacyN;++i) {
         // Preserve material ratios and avoid amplifying correlated features.
         int mix=i<Pst ? 1 : i<Mobility ? 5 : 3;
         auto sum=fitted[i]*mix + w[i]*(8-mix);
@@ -112,7 +135,8 @@ constexpr auto combine() {
 #ifdef MERIDIAN_FITTED
 inline constexpr auto weights=fitted;
 #else
-inline constexpr auto weights=combine();
+#include "distilled.hpp"
+inline constexpr auto weights=modern ? distilled : combine();
 #endif
 #endif
 
@@ -131,7 +155,7 @@ inline Bits adjacent(Bits pawns) {
 }
 
 struct Map {
-    Bits pawns, minor, rook, all, twice;
+    Bits pawns, minor, rook, all, twice, checks=0, queen=0;
     void include(Bits a) {
         twice |= all & a;
         all |= a;
@@ -157,6 +181,7 @@ inline Bits pawnStructure(const Board &b, Sink &sink) {
     if (!(files & pawns)) add(files & enemy ? HalfOpenKing : OpenKing);
     add(Material+Pawn,count(pawns));
     Bits ownSpan=front(C,pawns);
+    int nearest=7;
     Bits bb=pawns;
     while (bb) {
         int s=pop(bb), r=rank(relative(C,s)), next=s+push(C);
@@ -165,6 +190,11 @@ inline Bits pawnStructure(const Board &b, Sink &sink) {
         bool support=defended & bit(s);
         if (support) add(Support+r);
         if (adjacent(bit(s)) & pawns) add(Phalanx+r);
+        if (modern) {
+            nearest=std::min(nearest,distance(king,s));
+            if (T.pawn[C][s]&enemy) add(PawnLever);
+            if (!(neighbors & pawns) && (ownSpan & bit(s))) add(DoubledIsolated);
+        }
         if (!(neighbors & pawns)) add(Isolated);
         else if (!(neighbors & (ownSpan | pawns) & (0xffULL<<(rank(s)*8))) &&
                  (bit(next) & theirAttacks)) add(Backward);
@@ -181,6 +211,11 @@ inline Bits pawnStructure(const Board &b, Sink &sink) {
         }
     }
 
+    if (modern && (pawns|enemy)) {
+        bb=enemy;
+        while (bb) nearest=std::min(nearest,distance(king,pop(bb)));
+        add(PawnDistance,nearest-2);
+    }
     return candidates;
 }
 
@@ -230,6 +265,14 @@ inline Map collect(const Board &b,Sink &sink) {
             Bits checks=k==Knight ? T.knight[target] : k==Bishop ? diagonal :
                         k==Rook ? straight : diagonal|straight;
             add(Checks+k,(safe & checks)!=0);
+            if (modern) {
+                map.checks |= safe & checks;
+                if (k==Queen) map.queen=a;
+                if (k==Bishop && count(a & 0x1818000000ULL)>=2) add(BishopCenter);
+                if (k==Knight) add(KnightPawns,count(pawns)-5);
+                if (k==Rook) add(RookPawns,count(pawns)-5);
+                add(MobilityCurve+k*8+std::min(7,mobility/(k>=Rook ? 2 : 1)));
+            }
         }
     }
     add(KingPressure,std::min(force*force/4,32));
@@ -241,6 +284,16 @@ inline void threats(const Board &b,const Map &ours,const Map &theirs,Sink &sink)
     auto add = [&](int i,Bits squares) { sink(i,(C==White?1:-1)*count(squares)); };
     Bits enemy=b.sides[1-C], heavy=b.types[Rook] | b.types[Queen];
     Bits weak=ours.all & ~theirs.pawns & (~theirs.all | (ours.twice & ~theirs.twice));
+    if (modern) {
+        Bits ring=T.king[b.king(1-C)];
+        Bits fragile=~theirs.twice & ~theirs.pawns & ~theirs.minor;
+        add(WeakRing,ring & fragile & ours.all);
+        add(Contact,ring & fragile & ours.queen & ours.twice & ~b.sides[C]);
+        add(SafeCheck,ours.checks & ~theirs.all);
+        add(DefendedCheck,ours.checks & theirs.all & fragile & ours.twice);
+        add(Hanging,ours.all & enemy & ~theirs.all & ~b.types[Pawn]);
+        add(KingThreat,T.king[b.king(C)] & weak & enemy);
+    }
     add(WeakPawns,weak & enemy & b.types[Pawn]);
     add(LooseMinor,weak & enemy & (b.types[Bishop] | b.types[Knight]));
     add(LooseRook,weak & enemy & heavy);
@@ -256,17 +309,32 @@ inline void threats(const Board &b,const Map &ours,const Map &theirs,Sink &sink)
 // can be reused here. A passer's blocker must be checked on every probe.
 struct PawnEntry {
     Bits key, candidates;
-    Score score;
+    uint64_t score;
 };
 using PawnCache=std::array<PawnEntry,16384>;
 
 template<class Sink>
 inline void dynamicFeatures(const Board &b,Sink &sink,Bits candidates) {
-    while (candidates) {
-        int s=pop(candidates), c=color(b.squares[s]);
-        if (!b.squares[s+push(c)]) sink(Free+rank(relative(c,s)),c==White?1:-1);
-    }
     Map white=collect<White>(b,sink), black=collect<Black>(b,sink);
+    Bits passers=candidates;
+    while (candidates) {
+        int s=pop(candidates), c=color(b.squares[s]), r=rank(relative(c,s)), sign=c ? -1 : 1;
+        int next=s+push(c);
+        if (!b.squares[next]) sink(Free+r,sign);
+        if (!modern || r<3) continue;
+        auto &us=c ? black : white;
+        auto &them=c ? white : black;
+        Bits ahead=front(c,bit(s));
+        int bonus=(r-2)*sign;
+        if (!(them.all & bit(next)) && !b.squares[next]) sink(SafePasser,bonus);
+        if (!(ahead & (them.all | b.all()))) sink(Runway,bonus);
+        if ((us.pawns|adjacent(passers & b.sides[c])) & bit(s)) sink(ConnectedPasser,bonus);
+        if (file(s)==0 || file(s)==7) sink(Outside,bonus);
+        if ((rook(s,b.all()) & front(1-c,bit(s)) & b.pieces(c,Rook))) sink(RookBehind,sign);
+        if (!(ahead & b.all()) && !(b.sides[1-c] & ~(b.types[Pawn]|b.types[King])) &&
+            distance(b.king(1-c),relative(c,56+file(s)))>7-r+(c!=b.side))
+            sink(Unstoppable,sign);
+    }
     threats<White>(b,white,black,sink);
     threats<Black>(b,black,white,sink);
     sink(Tempo,b.side==White?1:-1);
@@ -282,9 +350,17 @@ inline void features(const Board &b,Sink &sink) {
     dynamicFeatures(b,sink,pawnFeatures(b,sink));
 }
 
-inline int evaluate(const Board &b,PawnCache *cache=nullptr) {
-    Score total{};
-    auto sink=[&](int i,int n) { total += weights[i]*n; };
+inline Score accumulate(const Board &b,PawnCache *cache) {
+    // Keep both lanes in one unsigned multiply-add. The low signed lane
+    // never reaches 2^31; compensate for its sign before extracting eg.
+    static constexpr auto packed=[] {
+        std::array<uint64_t,N> w{};
+        for (int i=0;i<N;++i)
+            w[i]=(uint64_t(weights[i].eg)<<32)+weights[i].mg;
+        return w;
+    }();
+    uint64_t total=0;
+    auto sink=[&](int i,int n) { total += packed[i]*n; };
     if (cache) {
         Bits key=b.pawns ^ T.keys[King][b.king(White)] ^ T.keys[piece(Black,King)][b.king(Black)];
         auto &entry=(*cache)[key & (cache->size()-1)];
@@ -294,12 +370,29 @@ inline int evaluate(const Board &b,PawnCache *cache=nullptr) {
         } else total=entry.score;
         dynamicFeatures(b,sink,entry.candidates);
     } else features(b,sink);
+    return {int32_t(total),int32_t((total+0x80000000ULL)>>32)};
+}
+
+inline int evaluate(const Board &b,PawnCache *cache=nullptr) {
     int p=phase(b);
-    int score=(total.mg*p+total.eg*(24-p))/24;
+    auto [mg,eg]=accumulate(b,cache);
+    int score=(mg*p+eg*(24-p))/24;
     int strong=score<0;
     if (p<=6) {
         if (endings && !b.types[Pawn] && count(b.sides[1-strong])==1 &&
             (b.pieces(strong,Queen) || b.pieces(strong,Rook) || b.pieces(strong,Bishop))) {
+            if (modern && count(b.all())==4 && b.types[Bishop] && b.types[Knight]) {
+                // Mate is possible in the two corners of the bishop's
+                // color. Reward progress along the edge toward either.
+                int weak=b.king(1-strong);
+                int x=file(weak), y=rank(weak);
+                if (!(b.types[Bishop]&Dark)) x=7-x;
+                int corner=std::min(x+y,14-x-y);
+                int edge=std::min({x,7-x,y,7-y});
+                int win=1050-36*corner-42*edge-20*distance(weak,b.king(strong))
+                    -9*distance(weak,first(b.types[Knight]));
+                return b.side==strong ? win : -win;
+            }
             // Drive the bare king to the rim and bring our king closer.
             int k=b.king(1-strong);
             int edge=std::min(file(k),7-file(k))+std::min(rank(k),7-rank(k));

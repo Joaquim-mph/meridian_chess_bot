@@ -249,6 +249,33 @@ struct Board {
         return moves;
     }
 
+    // A non-king evasion must capture the checker or block a line.
+    // EP can remove a checking pawn without landing on its square.
+    Moves evasions() const {
+        Moves moves=generate();
+        int s=king(side), kept=0;
+        Bits mask=rook(s,all())|bishop(s,all())|T.knight[s];
+        for (Move m : moves)
+            if (from(m)==s || (mask & bit(to(m))) || flag(m)==EnPassant)
+                moves.list[kept++]=m;
+        moves.size=kept;
+        return moves;
+    }
+
+    // Superset of checking moves. A discovery must vacate a king ray.
+    struct Checks {
+        int target;
+        Bits rays;
+        explicit Checks(const Board &b) : target(b.king(1-b.side)),
+            rays(rook(target,b.all())|bishop(target,b.all())) {}
+        bool possible(const Board &b,Move m) const {
+            if (flag(m) || (rays & bit(from(m)))) return true;
+            int k=kind(b.squares[from(m)]);
+            Bits targets=k==Knight ? T.knight[target] : k==Pawn ? T.pawn[1-b.side][target] : rays;
+            return targets & bit(to(m));
+        }
+    };
+
     bool hasMove() const {
         for (Move m : generate()) if (Board(*this).play(m)) return true;
         return false;

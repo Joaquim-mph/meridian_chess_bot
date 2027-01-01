@@ -8,6 +8,7 @@ namespace chess {
 namespace {
 using eval::aggressive;
 using eval::endings;
+using eval::modern;
 constexpr int Undefined=32001;
 int context(const Board &b,Move m) { return b.squares[from(m)]*64 + to(m); }
 int encode(int score,int ply) {
@@ -137,7 +138,7 @@ Search::Entry *Search::probe(Bits key,Entry &snapshot) {
 void Search::save(Entry *e,Bits key,Move move,int score,int eval,int depth,int bound,int ply) {
     auto lock=guard(key);
     if (e->key==key) {
-        if (!move) move=e->move;
+        if (!move || (modern && bound==Upper && e->move)) move=e->move;
         if (e->depth>depth+4 && bound!=Exact && (e->stamp&252)==generation) return;
     }
     *e={key,move,int16_t(encode(score,ply)),int16_t(eval),uint8_t(depth),uint8_t(generation|bound)};
@@ -159,6 +160,10 @@ int Search::quietScore(const Board &b,Move m,int ply) const {
     int score=hist->quiet[b.side][m&4095];
     if (ply && stack[ply-1].context) score+=hist->reply[stack[ply-1].context][id];
     if (ply>1 && stack[ply-2].context) score+=hist->reply[stack[ply-2].context][id]/2;
+    if (modern) {
+        score+=2*hist->gain[id];
+        if (ply>=4) score+=hist->reply[stack[ply-4].context][id]/2;
+    }
     return score;
 }
 void Search::reward(const Board &b,Move best,int ply,int depth,int nq,int nc) {
@@ -173,8 +178,8 @@ void Search::reward(const Board &b,Move best,int ply,int depth,int nq,int nc) {
             Move m=ss.quiets[i];
             int bonus=(m==best ? amount : -amount);
             update(hist->quiet[b.side][m&4095],bonus);
-            for (int j=1;j<=2 && j<=ply;++j)
-                if (stack[ply-j].context)
+            for (int j=1;j<=(modern ? 4 : 2) && j<=ply;++j)
+                if (j!=3 && stack[ply-j].context)
                     update(hist->reply[stack[ply-j].context][context(b,m)],bonus);
         }
     }
@@ -183,6 +188,79 @@ void Search::reward(const Board &b,Move best,int ply,int depth,int nq,int nc) {
         update(hist->capture[context(b,m)][b.victim(m)],m==best ? amount : -amount);
     }
 }
+
+// Defer scoring until a stage is actually reached. Keep the full list
+// in the frame so the hash move can be checked against generated moves.
+struct Search::Picker {
+    Search &search;
+    const Board &b;
+    Frame &ss;
+    int ply;
+    Move hash;
+    Danger danger;
+    int i=0, order=0;
+    bool tactical, filtered=false;
+    int firstScored=0;
+
+    Picker(Search &search,const Board &b,int ply,Move hash,Move exclude,bool q,bool inCheck)
+        : search(search),b(b),ss(search.stack[ply]),ply(ply),hash(hash),danger(b,false) {
+        ss.moves=modern && inCheck ? b.evasions() : b.generate(q && !inCheck);
+        tactical=q && !inCheck;
+        if (modern && hash && hash!=exclude) {
+            for (int j=0;j<ss.moves.size;++j) if (ss.moves.list[j]==hash) {
+                std::swap(ss.moves.list[0],ss.moves.list[j]);
+                ss.order[0]=10000000;
+                firstScored=1;
+                break;
+            }
+        }
+    }
+
+    void scoreMoves() {
+        danger=Danger(b,aggressive && !tactical);
+        for (int j=i;j<ss.moves.size;++j) {
+            Move m=ss.moves.list[j];
+            if (m==hash) ss.order[j]=10000000;
+            else if (!b.quiet(m)) {
+                int gain=value[b.victim(m)]+value[promo(m)];
+                ss.order[j]=(see(b,m,-60) ? 1000000 : -1000000) + gain*32
+                    -kind(b.squares[from(m)]) + search.hist->capture[context(b,m)][b.victim(m)];
+            } else if (m==ss.killers[0] || m==ss.killers[1]) {
+                ss.order[j]=m==ss.killers[0] ? 90000 : 80000;
+            } else ss.order[j]=search.quietScore(b,m,ply)+danger.bonus(b,m);
+        }
+    }
+
+    void skipQuiets() {
+        Board::Checks checks(b);
+        int kept=i;
+        for (int j=i;j<ss.moves.size;++j) {
+            Move m=ss.moves.list[j];
+            if (!b.quiet(m) || checks.possible(b,m)) {
+                ss.moves.list[kept]=m;
+                ss.order[kept++]=ss.order[j];
+            }
+        }
+        filtered=true;
+        ss.moves.size=kept;
+    }
+
+    Move next(bool late) {
+        if (i==ss.moves.size) return 0;
+        if (i==firstScored) scoreMoves();
+        if (modern && late && !filtered) skipQuiets();
+        if (i==ss.moves.size) return 0;
+        int pick=i;
+        if (i>=firstScored)
+            for (int j=i+1;j<ss.moves.size;++j) if (ss.order[j]>ss.order[pick]) pick=j;
+        Move m=ss.moves.list[pick];
+        order=ss.order[pick];
+        ss.order[pick]=ss.order[i];
+        ss.moves.list[pick]=ss.moves.list[i];
+        ++i;
+        return m;
+    }
+};
 
 int Search::search(const Board &b,int ply,int depth,int alpha,int beta,bool allowNull,Move exclude) {
     Frame &ss=stack[ply];
@@ -218,12 +296,34 @@ int Search::search(const Board &b,int ply,int depth,int alpha,int beta,bool allo
     Move hash=hit ? tt.move : 0;
     int tscore=encode(tt.score,-ply);
     if (!exclude && hit && !pv && tt.depth>=depth && b.halfmove<90 &&
-        (tt.bound() & (tscore>=beta ? Lower : Upper))) return tscore;
+        (tt.bound() & (tscore>=beta ? Lower : Upper))) {
+        if (modern && depth>0 && tscore>=beta && hash && b.quiet(hash)) {
+            ss.quiets[0]=hash;
+            reward(b,hash,ply,depth,1,0);
+        }
+        return tscore;
+    }
 
     if (q && !inCheck && !mobile(b)) return 0;
     int raw=inCheck ? Undefined : hit && tt.eval!=Undefined ? tt.eval : eval::evaluate(b,&pawnCache);
     auto &error=hist->error[b.side][b.pawns&16383];
-    ss.eval=inCheck ? Undefined : raw+error/128;
+    // Separate residuals for non-pawn placement, the minor-piece
+    // footprint and the last two moves. Zero context denotes a null move.
+    auto index=[](Bits bits) { return (bits*0x9e3779b97f4a7c15ULL)>>50; };
+    auto &placement=hist->placement[b.side][index(b.key^b.pawns)];
+    auto &minor=hist->minor[b.side][index(b.types[Knight]|b.types[Bishop])];
+    int prev=ply ? stack[ply-1].context : 0;
+    int prev2=ply>1 ? stack[ply-2].context : 0;
+    auto &sequence=hist->sequence[prev2][prev];
+    ss.eval=inCheck ? Undefined : raw+(modern ?
+        (2*error+placement+minor+(prev && prev2 ? 2*sequence : 0))/320 : error/128);
+    if (modern && !exclude && !q && !inCheck && ply && stack[ply-1].quiet && stack[ply-1].eval!=Undefined) {
+        // Scores have opposite perspectives. Add two typical tempo
+        // bonuses to estimate what the preceding quiet move gained.
+        int improvement=std::clamp(28-ss.eval-stack[ply-1].eval,-120,120);
+        auto &gain=hist->gain[prev];
+        gain+=(improvement*32-gain)/8;
+    }
     int estimate=ss.eval;
     if (!inCheck && hit && std::abs(tscore)<MateBound &&
         (tt.bound() & (tscore>estimate ? Lower : Upper))) estimate=tscore;
@@ -247,13 +347,14 @@ int Search::search(const Board &b,int ply,int depth,int alpha,int beta,bool allo
                 int razor=search(b,ply,0,alpha,beta,false);
                 if (aborted || razor<=alpha) return razor;
             }
-            if (depth<=7 && estimate-(aggressive ? 76 : 85)*depth+45*improving>=beta)
+            if (depth<=7 && estimate-(modern ? 65 : aggressive ? 76 : 85)*depth+(modern ? 65 : 45)*improving>=beta)
                 return mobile(b) ? (estimate+beta)/2 : 0;
             if (allowNull && depth>=3 && estimate>=beta && ss.eval>=beta-60 &&
                 (b.sides[b.side] & ~(b.types[Pawn] | b.types[King]))) {
                 Board next=b;
                 next.pass();
                 ss.context=0;
+                ss.quiet=false;
                 int reduction=(aggressive ? 4 : 3)+depth/4+std::min(3,(estimate-beta)/(aggressive ? 190 : 180));
                 int score=-search(next,ply+1,depth-reduction,-beta,1-beta,false);
                 if (aborted) return 0;
@@ -275,29 +376,15 @@ int Search::search(const Board &b,int ply,int depth,int alpha,int beta,bool allo
         ss.length=0;
     }
 
-    ss.moves=b.generate(q && !inCheck);
-    int size=ss.moves.size;
-    Danger danger(b,aggressive && (!q || inCheck));
-    for (int i=0;i<size;++i) {
-        Move m=ss.moves.list[i];
-        if (m==hash) ss.order[i]=10000000;
-        else if (!b.quiet(m)) {
-            int gain=value[b.victim(m)]+value[promo(m)];
-            ss.order[i]=(see(b,m,-60) ? 1000000 : -1000000) + gain*32
-                -kind(b.squares[from(m)]) + hist->capture[context(b,m)][b.victim(m)];
-        } else if (m==ss.killers[0] || m==ss.killers[1]) {
-            ss.order[i]=m==ss.killers[0] ? 90000 : 80000;
-        } else ss.order[i]=quietScore(b,m,ply)+danger.bonus(b,m);
-    }
-
+    Picker picker(*this,b,ply,hash,exclude,q,inCheck);
     int played=0,nq=0,nc=0;
-    for (int i=0;i<size;++i) {
-        int pick=i;
-        for (int j=i+1;j<size;++j) if (ss.order[j]>ss.order[pick]) pick=j;
-        Move m=ss.moves.list[pick];
-        int order=ss.order[pick];
-        ss.order[pick]=ss.order[i];
-        ss.moves.list[pick]=ss.moves.list[i];
+    int quietLimit=((modern ? 3 : 4)+depth*depth)/(improving || pv ? 1 : 2);
+    for (;;) {
+        bool selective=played && (!pv || (modern && ply && played>=3)) && !q && !inCheck && best>-MateBound;
+        bool late=selective && depth<=6 && nq>=quietLimit;
+        Move m=picker.next(late);
+        if (!m) break;
+        int order=picker.order;
         if (m==exclude) continue;
         bool quiet=b.quiet(m);
         if (q && !inCheck && !promo(m)) {
@@ -312,17 +399,21 @@ int Search::search(const Board &b,int ply,int depth,int alpha,int beta,bool allo
         Board next=b;
         if (!next.play(m)) continue;
         bool check=next.check();
-        int history=quiet ? quietScore(b,m,ply)+danger.bonus(b,m)/2 : 0;
-        if (played && !pv && !q && !inCheck && !check && !promo(m) && best>-MateBound) {
+        int history=quiet && played && !q ? quietScore(b,m,ply)+picker.danger.bonus(b,m)/2 : 0;
+        if (selective && !check && !promo(m)) {
+            // Estimate how much depth a late move would actually get.
+            int effective=modern ? std::max(0,depth-reductions[depth][played+1]/100+pv) : depth;
             if (quiet) {
-                if (depth<=6 && nq>=(4+depth*depth)/(improving ? 1 : 2)) continue;
-                if (depth<=5 && ss.eval+85+105*depth+history/80<alpha) continue;
-                if (depth<=5 && !see(b,m,-65*depth)) continue;
+                if (late) continue;
+                if (modern && effective<=3 && history < -2800*(effective+1)) continue;
+                if (effective<=5 && ss.eval+(modern ? 115 : 85)+105*effective+history/80<alpha) continue;
+                if (effective<=5 && !see(b,m,modern ? -55*(effective+1) : -65*depth)) continue;
             } else if (depth<=5 && order<0 && !see(b,m,-24*depth*depth)) continue;
         }
         if (quiet) ss.quiets[nq++]=m;
         else ss.captures[nc++]=m;
         ss.context=context(b,m);
+        ss.quiet=quiet;
         bool recapture=endings && pv && !quiet && ply && (stack[ply-1].context&63)==to(m) && depth<=5;
         int extension=(!q && ((m==hash && singular) || recapture ||
                               (check && (depth<7 || see(b,m,0))))) ? 1 : 0;
@@ -332,15 +423,20 @@ int Search::search(const Board &b,int ply,int depth,int alpha,int beta,bool allo
             score=-search(next,ply+1,childDepth,-beta,-alpha,true);
         } else {
             int reduce=0;
-            if (depth>=3 && played>=1+pv && !check && (quiet || order<0)) {
+            if (depth>=3 && played>=1+pv && !check && (quiet || order<0 || (modern && !pv && played>=3 && !promo(m)))) {
                 int adjustment=reductions[depth][played+1]-80*pv+45*!improving
                               -65*inCheck-60*(order>=80000)-history/100;
-                if (!quiet) adjustment-=80;
+                if (modern) {
+                    adjustment+=35+35*(!pv && hash && !b.quiet(hash)) - history/160;
+                    if (!quiet) adjustment-=order<0 ? 80 : 180;
+                } else if (!quiet) adjustment-=80;
                 reduce=std::clamp(adjustment/100,0,childDepth-1);
             }
             score=-search(next,ply+1,childDepth-reduce,-alpha-1,-alpha,true);
-            if (reduce && score>alpha && !aborted)
+            if (reduce && score>alpha && !aborted) {
+                if (modern && !pv && score>best+65+childDepth*2) ++childDepth;
                 score=-search(next,ply+1,childDepth,-alpha-1,-alpha,true);
+            }
             if (pv && score>alpha && score<beta && !aborted)
                 score=-search(next,ply+1,childDepth,-beta,-alpha,true);
         }
@@ -370,7 +466,13 @@ int Search::search(const Board &b,int ply,int depth,int alpha,int beta,bool allo
     if (!q && !inCheck && (!bestMove || b.quiet(bestMove)) && std::abs(best)<MateBound &&
         (bound==Exact || (bound==Lower ? best>ss.eval : best<ss.eval))) {
         int delta=std::clamp(best-ss.eval,-200,200);
-        update(error,std::clamp(delta*depth,-1600,1600));
+        int bonus=std::clamp(delta*depth,-1600,1600);
+        update(error,bonus);
+        if (modern) {
+            update(placement,bonus);
+            update(minor,bonus);
+            if (prev && prev2) update(sequence,bonus);
+        }
     }
     save(slot,b.key,bestMove,best,raw,depth,bound,ply);
     return best;

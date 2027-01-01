@@ -1,4 +1,6 @@
-# Meridian benchmark report
+# Meridian benchmark report for revision three
+
+For the current engine, see the [revision four optimization report](OPTIMIZATION.md). The games and source observations below describe the previous engine.
 
 Meridian scored **89.8%** in 240 games against the three highest-rated entries in [RatingsList.txt](https://github.com/SebLague/Tiny-Chess-Bot-Challenge-Results/blob/main/RatingsList.txt). This is the percentage of possible match points, with half a point for a draw. Each side had a budget of 16,000 search calls per move. Scores are specific to these openings, opponents and budgets. The archive's rating scale cannot be extrapolated to Meridian from this experiment.
 
@@ -84,16 +86,16 @@ Short searches can miss delayed threats after a material grab or undervalue a pa
 Run from `Meridian/` with the [original archive](README.md#optional-tournament-archive) in its parent. The engine and saved-game replay work offline. Building the referee requires the .NET 8 SDK and the pinned challenge source. The preparation script downloads that source on first use into `build/challenge`. A populated cache works offline. No tournament submission is edited.
 
 ```sh
-make
+make build/v3
 make test
 make replay
 make arena
 python3 bench/reproduce.py
 ```
 
-On this machine all 240 primary match games reproduced move for move. The separate replay test validated the moves and terminations of 1,000 saved games, including the development matches.
+On this machine all 240 primary match games reproduced move for move. The separate replay test validated the moves and terminations of 1,000 saved games, including the development matches. The replay target also checks subsequent match logs.
 
-The default reproduction reruns all 240 fixed-node games into `build/reproduced/` and compares every move and result. Each original log begins with a JSON header giving the exact settings. `build/final` was the frozen single-thread executable, now built as `build/meridian`. Subsequent fields are opening ID, Meridian color (0 White or 1 Black), W/D/L, termination and all UCI moves. To repeat other experiments or run one new match, use the corresponding command below.
+The default reproduction uses `build/v3` and reruns all 240 fixed-node games into `build/reproduced/` and compares every move and result. Each original log begins with a JSON header giving the exact settings. `build/final` was the frozen single-thread executable, now reproduced by `build/v3`. Subsequent fields are opening ID, Meridian color (0 White or 1 Black), W/D/L, termination and all UCI moves. To repeat other experiments or run one new match, use the corresponding command below.
 
 ```sh
 make variants

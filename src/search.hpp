@@ -55,12 +55,16 @@ class Search {
     // Histories for quiet moves, replies, captures and static eval error.
     struct History {
         int16_t quiet[2][4096]{}, reply[1024][1024]{}, capture[1024][7]{}, error[2][16384]{};
+        int16_t placement[2][16384]{}, minor[2][16384]{}, sequence[1024][1024]{};
+        int16_t gain[1024]{};
     };
     std::unique_ptr<History> hist;
     eval::PawnCache pawnCache{};
+    struct Picker;
     struct Frame {
         Move killers[2]{}, pv[MaxPly]{};
         int length=0, eval=0, context=0, pvScore=0;
+        bool quiet=false;
         Moves moves;
         int order[256];
         Move quiets[256], captures[256];

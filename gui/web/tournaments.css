@@ -1,0 +1,121 @@
+
+#tournament,#archiveBack,#tournamentNav [aria-current=page] {background:#293c36;color:var(--accent)}
+#arena {
+  max-width:1400px;margin:auto;padding:clamp(20px,3vw,38px);font-variant-numeric:tabular-nums;
+}
+#arena h1 {font-size:24px;letter-spacing:-.6px}
+#arena h2 {min-height:36px}
+#arena p,#replayStats p {color:var(--soft);font-size:13px;line-height:1.55;margin-top:13px}
+#arena .problem,.loss {color:#f6a797}
+.quiet,.build-info {color:var(--soft);font-size:13px}
+.gain,#allGames {color:var(--accent)}
+#arena select {
+  appearance:none;-webkit-appearance:none;padding-right:28px;cursor:pointer;
+  background-image:linear-gradient(45deg,transparent 50%,var(--soft) 50%),linear-gradient(135deg,var(--soft) 50%,transparent 50%);
+  background-position:calc(100% - 16px) 52%,calc(100% - 11px) 52%;background-size:5px 5px;background-repeat:no-repeat
+}
+#arena .primary {padding-inline:18px}
+#arena .secondary {font-size:13px}
+#arena .row,.actions {flex-wrap:wrap}
+.arena-title {margin-bottom:22px}
+.arena-layout {display:grid;gap:18px;grid-template-columns:minmax(0,2.1fr) minmax(320px,1fr);align-items:start}
+.arena-layout .panel {min-width:0}
+.setup-layout {grid-template-columns:minmax(340px,2fr) minmax(0,3fr)}
+.field-pair,.filters {display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:22px}
+.field-pair input,.field-pair select {margin-top:7px}
+#runTournament {width:100%;margin-top:26px}
+#entrants {margin-top:15px}
+.entrant {display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:10px;align-items:center;
+  padding:7px 0;border-top:1px solid var(--line)}
+.entrant .square {color:var(--soft)}
+.engine-name {font-size:15px;font-weight:550;padding-left:6px}
+code {color:var(--soft);font:12px ui-monospace,Menlo,monospace}
+.actions,.progress-info,.pager {display:flex;align-items:center;gap:8px}
+#eventPicker {min-height:36px;padding-block:6px;width:auto;font-size:13px}
+.overview,.version-history {margin-bottom:18px}
+.overview .dot {width:9px;height:9px;border-radius:50%;background:var(--soft)}
+.overview .running,.overview .completed {background:var(--accent)}
+.overview .paused {background:#eac477}
+#arena .overview p {margin-top:5px}
+.progress-info {justify-content:space-between;margin:18px 0 10px;font-size:13px}
+.progress-info span {color:var(--soft)}
+#arena progress {-webkit-appearance:none;appearance:none;display:block;border:0;width:100%;height:6px}
+#arena progress::-webkit-progress-bar {background:var(--line);border-radius:6px}
+#arena progress::-webkit-progress-value {background:var(--accent);border-radius:6px}
+.table-wrap {overflow:auto;margin-top:14px}
+#arena table {border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap;text-align:right}
+#arena th,#arena td {height:40px;padding:0 7px;border-bottom:1px solid var(--line)}
+#arena th {font-size:12px;color:var(--soft);font-weight:550}
+#arena td:first-child,#arena th:first-child {color:var(--soft);padding-left:6px;text-align:left}
+#arena td:nth-child(2),#arena th:nth-child(2) {text-align:left}
+#arena td button {padding:0 5px;font-size:14px;min-height:32px}
+#arena tr.highlight {background:#263e38;color:#adf2d2}
+#arena td.self {color:var(--soft);background:var(--field)}
+#arena tr:last-child td {border:0}
+.recent {display:grid;width:100%;min-height:46px;grid-template-columns:24px 1fr 32px 1fr;
+  border-top:1px solid var(--line);border-radius:0;padding:0;gap:6px;text-align:left;font-size:13px}
+.recent:first-of-type {margin-top:15px}
+.recent span {display:block}
+.recent b {text-align:center;color:var(--accent)}
+.recent small {font-size:11px;color:var(--soft)}
+.pairings {margin-bottom:12px}
+.pairings .recent {min-height:34px;align-items:center;margin-top:0}
+.pairings .recent small:nth-child(3) {text-align:center}
+.progress-info {flex-wrap:wrap}
+.build-info {padding:10px 0;line-height:1.7;border-top:1px solid var(--line)}
+.build-info strong {color:var(--text)}
+.rating {margin:14px 0;font-size:15px;color:var(--soft)}
+.rating strong {color:var(--text);font-size:28px;letter-spacing:-.5px}
+.elo-chart {width:100%;margin:12px 0}
+.elo-chart path {stroke:#46505a}
+.elo-chart polyline {fill:none;stroke:var(--accent);stroke-width:2.2;stroke-linejoin:round}
+.elo-chart text {fill:var(--soft);font:12px -apple-system,sans-serif}
+.elo-chart circle {fill:var(--accent)}
+.version-history {margin-top:18px}
+.filters {margin:0;grid-template-columns:2fr 1.6fr 1.2fr 1fr;gap:10px}
+.filters input,.filters select {font-size:13px}
+.game-link {cursor:pointer}
+.game-link:hover {background:var(--field)}
+.game-link button {color:var(--accent)}
+.pager {justify-content:center;color:var(--soft);margin-top:20px}
+#replayStats {display:grid;gap:9px;font-size:13px;line-height:1.5}
+#replayStats .row span:last-child {white-space:nowrap}
+#replayStats p {margin:0}
+@media(max-height:900px) {
+  #arena {padding-block:18px}
+  #arena .panel {padding:16px}
+  .arena-title {margin-bottom:14px}
+  .progress-info {margin:12px 0 9px}
+  .table-wrap {margin-top:8px}
+  #arena th,#arena td {height:34px}
+  .recent {min-height:42px}
+}
+@media(max-width:1100px) {
+  .arena-layout:not(.setup-layout) {grid-template-columns:100%}
+  .progression .elo-chart {max-height:210px}
+  .filters {grid-template-columns:1fr 1fr}
+}
+@media(max-width:790px) {
+  .setup-layout {grid-template-columns:100%}
+  #arena {padding:18px}
+  #arena .actions {gap:4px}
+  #arena h1 {font-size:21px}
+  #arena .entrant {gap:4px}
+  .brand {font-size:18px}
+}
+@media(max-width:710px) {
+  #boardNav button {font-size:0;padding:0;width:33px;gap:0}
+  #boardNav i {margin:0 3px}
+  #tournamentNav button {padding-inline:5px;gap:4px}
+}
+@media(max-width:650px) {
+  #tournamentNav button {font-size:12px;gap:0;width:auto;padding-inline:7px}
+  #tournamentNav svg,#tournamentNav i,.brand:has(+[hidden]) span {display:none}
+  #tournamentNav {gap:1px}
+  #arena .arena-title {margin-bottom:14px}
+}
+@media(max-width:510px) {
+  header:has(#boardNav[hidden]) .brand {display:none}
+  #tournamentNav {width:100%;justify-content:space-around}
+  #tournamentNav button {font-size:14px}
+}

@@ -10,6 +10,21 @@ static Board position(const std::string &fen) {
     return b;
 }
 
+// Both search filters must preserve legal checks and check evasions,
+// including discovered checks and en passant evasions.
+static void checkFilters(const Board &b) {
+    Board::Checks checks(b);
+    bool checked=b.check();
+    Moves evasions;
+    if (checked) evasions=b.evasions();
+    for (Move m : b.generate()) {
+        Board next=b;
+        if (!next.play(m)) continue;
+        if (next.check()) assert(checks.possible(b,m));
+        if (checked) assert(std::find(evasions.begin(),evasions.end(),m)!=evasions.end());
+    }
+}
+
 int main() {
     struct Case { const char *fen; int depth; uint64_t nodes; };
     const Case cases[] = {
@@ -30,6 +45,11 @@ int main() {
     assert(pinned.key==position("4k3/8/8/r4pPK/8/8/8/8 w - - 0 1").key);
     assert(position("4k3/8/8/r4pP1/7K/8/8/8 w - f6 0 1").parse("g5f6"));
 
+    auto ep=position("7k/8/8/3pP3/4K3/8/8/8 w - d6 0 1");
+    assert(ep.check() && ep.parse("e5d6"));
+    checkFilters(ep);
+    checkFilters(position("5k2/8/8/8/8/8/8/4K2R w K - 0 1"));
+
     // Exercise incremental updates and cached vs uncached feature extraction.
     std::mt19937 rng(1024);
     auto cache=std::make_unique<eval::PawnCache>();
@@ -37,6 +57,12 @@ int main() {
         Board b=position(Start);
         for (int ply=0;ply<150;++ply) {
             assert(eval::evaluate(b)==eval::evaluate(b,cache.get()));
+            eval::Score expected{};
+            auto sum=[&](int i,int n) { expected+=eval::weights.at(i)*n; };
+            eval::features(b,sum);
+            auto packed=eval::accumulate(b,cache.get());
+            assert(expected.mg==packed.mg && expected.eg==packed.eg);
+            checkFilters(b);
             Board rebuilt;
             for (int s=0;s<64;++s) if (b.squares[s]) rebuilt.toggle(s,b.squares[s]);
             assert(rebuilt.pawns==b.pawns);

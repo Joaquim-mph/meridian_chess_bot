@@ -1,4 +1,5 @@
 """Build an offline macOS bundle. Only IDs discovered in the compiled worker are exposed."""
+import hashlib
 import json
 from pathlib import Path
 import plistlib
@@ -36,18 +37,26 @@ if set(compiled)!=sources or len(compiled)!=len(sources):
     raise ValueError('Player catalog mismatch: '+str(sources.symmetric_difference(compiled)))
 meta={row['BotID'][4:]:row for row in json.loads(Path('../BotMetaData.json').read_text())}
 order=[row.split(' | ')[0][4:] for row in Path('../Swiss/Results.txt').read_text().splitlines()]
+def version(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
+
 players=[]
 for id in sorted(sources,key=lambda n:(order.index(n) if n in order else 9999,int(n))):
     row=meta.get(id,{})
-    players.append(dict(id=id,name=row.get('BotName') or 'Bot '+id,author=row.get('AuthorName') or 'Bot '+id))
+    players.append(dict(id=id,name=row.get('BotName') or 'Bot '+id,author=row.get('AuthorName') or 'Bot '+id,
+                        version=version(f'build/players/Bot_{id}.cs')))
 
 def web(name):
     return (Path('gui/web')/name).read_text()
 chess=Path('gui/vendor/chess.js').read_text().replace('export const ','const ')
-script='const BOTS='+json.dumps(players).replace('<','\\u003c')+';\n'
+meridian=dict(id='meridian',name='Meridian',author='Built-in UCI engine',version=version(res/'meridian'))
+script='const MERIDIAN='+json.dumps(meridian)+';\n'
+script+='const BOTS='+json.dumps(players).replace('<','\\u003c')+';\n'
 script+='const {Chess,SQUARES}=(()=>{\n'+chess+'\nreturn {Chess,SQUARES}})();\n'
-script+='\n'.join(web(name+'.js') for name in ('art','game','app'))
-page=web('index.html').replace('/* STYLE */',web('style.css')).replace('/* SCRIPT */',script)
+rules=script+web('game.js')+'\n'
+(res/'tournament.js').write_text(rules+'const engines=[MERIDIAN,...BOTS];\n'+Path('gui/tournament.js').read_text())
+script=rules+'\n'.join(web(name+'.js') for name in ('art','app','tournaments'))
+page=web('index.html').replace('/* STYLE */',web('style.css')+web('tournaments.css')).replace('/* SCRIPT */',script)
 (res/'index.html').write_text(page)
 with (app/'Info.plist').open('wb') as f:
     plistlib.dump(dict(CFBundleName='Meridian',CFBundleIdentifier='local.chess.meridian',

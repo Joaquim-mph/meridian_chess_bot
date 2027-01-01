@@ -11,8 +11,9 @@ for file in files:
     header, *record = file.read_text().splitlines()
     args = json.loads(header.removeprefix("# "))
     engine = args["engine"]
-    if engine == "build/final":
-        engine = "build/meridian"
+    # Both historical names refer to revision three in the original logs.
+    if engine == "build/final" or file.name == "deep-614.txt":
+        engine = "build/v3"
     print(file, flush=True)
     control = ["--clock", args["clock"]] if args["clock"] else ["--nodes", str(args["nodes"])]
     subprocess.run([
