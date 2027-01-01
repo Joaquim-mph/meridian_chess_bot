@@ -38,6 +38,8 @@ const glyphs = {
   logo: 'M5 21h14M6 18c0-4 6-4 6-10l-4 4-2 1-3-2 4-7 4-2v3c7 0 9 6 8 13H6ZM8 7h.01',
   download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   upload:'M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5',
+  speaker:'M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12',
+  muted:'M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6',
   flip:'M3 8h18l-4-4M21 16H3l4 4',
   restart:'M3 11a9 9 0 1 1 2 7M3 4v7h7',
   plus:'M12 5v14M5 12h14',close:'M6 6l12 12M18 6 6 18',

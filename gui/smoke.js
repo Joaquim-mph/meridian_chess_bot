@@ -12,6 +12,15 @@
     checks.push(description)
   }
   try {
+    // Render the actual playback path without sending test moves to speakers.
+    for (const cue of ['move','capture','castle','check','mate']) {
+      moveAudio=new OfflineAudioContext(1,12000,48000)
+      playCue(cue)
+      const samples=(await moveAudio.startRendering()).getChannelData(0)
+      assert(samples.some(x=>Math.abs(x)>.1) && samples.every(x=>Math.abs(x)<1),cue+' audio')
+    }
+    const cues=[]
+    playCue=cue=>cues.push(cue)
     assert(document.querySelectorAll('.cell').length===64,'64 cells')
     await wait(()=>el('depth').textContent.includes('Depth') && el('pv').textContent.includes('1.'),'UCI info')
     customTime()
@@ -37,6 +46,7 @@
     const click=s=>document.querySelector('[data-sq="'+s+'"]').click()
     click('e2')
     assert(document.querySelectorAll('.target').length===2,'legal targets')
+    assert(!cues.length,'silent setup and selection')
     click('e4')
     assert(state==='running' && game.latest===1 && document.querySelectorAll('.last').length===2,'click move')
     assert(game.clocks.w===420100,'increment')
@@ -55,17 +65,24 @@
     assert(!!el('ghost') && !!document.querySelector('.drop'),'drag feedback')
     squares.onpointerup(pointer('e5'))
     assert(!el('ghost') && game.frame.move.san==='e5','drop')
+    assert(cues.join()==='move,move','one sound per click or drag move')
 
     el('pause').click()
+    el('sound').click()
     navigate(1)
     assert(game.position.turn()==='b' && game.cursor===1,'history')
     el('flip').click()
     assert(el('board').firstElementChild.dataset.sq==='h1','flip')
+    assert(cues.length===2,'muted navigation')
+    el('sound').click()
     navigate(2)
+    navigate(2)
+    assert(cues.length===3,'sound only on history change')
     resume()
     play('Nf3')
     const pgn=game.pgn('Test W','Test B')
     assert(new Match(10000,readGame(pgn)).frame.fen===game.frame.fen,'PGN round trip')
+    assert(cues.length===4,'silent PGN reconstruction')
     navigate(1)
     resume()
     el('confirm').click()
@@ -93,8 +110,12 @@
     modal.querySelector('[title="rook"]').click()
     assert(game.chess.get('c8').type==='r','underpromotion')
     reset()
+    for (const m of ['e4','d5','Bb5+']) play(m)
+    assert(cues.at(-1)==='check','check sound')
+    reset()
     for (const m of ['f3','e5','g4','Qh4#']) play(m)
     assert(state==='over' && game.result[0]==='0-1' && !!document.querySelector('.check'),'checkmate')
+    assert(cues.at(-1)==='mate','checkmate sound')
     reset()
     for (const m of 'Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8'.split(' ')) play(m)
     assert(game.result?.[1]==='Draw by repetition','repetition draw')
@@ -104,6 +125,7 @@
     reset()
     for (const m of 'e4 a6 e5 d5 exd6'.split(' ')) play(m)
     assert(!game.chess.get('d5') && game.frame.move.captured==='p','en passant capture')
+    assert(cues.at(-1)==='capture','en passant sound')
     el('restart').click()
     el('confirm').click()
     assert(game.latest===0 && state==='running' && game.frame.fen===initialFen,'restart')
@@ -116,12 +138,14 @@
     reset()
     seats.b=defaults('meridian')
     play('d4')
+    const beforeReply=cues.length
     const old=jobs.b.id
     pause()
     resume()
     window.receive({slot:'b',id:old,line:'error obsolete search'})
     assert(state==='running' && jobs.b.id!==old,'discard superseded result')
     await wait(()=>game.latest===2,'Meridian plays Black')
+    assert(cues.length===beforeReply+1,'one sound for accepted engine reply')
     reset()
     seats.w=defaults('190')
     resume()
@@ -149,6 +173,7 @@
     flipped=false
     el('notice').hidden=true
     for (const m of 'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O'.split(' ')) play(m)
+    assert(cues.at(-1)==='castle','castling sound')
     seats.b=defaults('meridian')
     render()
     select('d2')

@@ -36,6 +36,8 @@
     await wait(()=>history)
   }
   try {
+    const cues=[]
+    playCue=cue=>cues.push(cue)
     el('tournament').click()
     await wait(()=>el('runTournament'))
     assert(el('totalGames').textContent==='10 engines · 18 rounds · 90 games','default field')
@@ -98,9 +100,11 @@
     row.click()
     await wait(()=>replay)
     assert(game.latest===record.plies && game.cursor===0 && game.result[0]===record.result,'replay')
+    assert(!cues.length,'silent tournament and replay load')
     el('pause').click()
     await wait(()=>game.cursor>0)
     el('pause').click()
+    assert(cues.length===game.cursor,'one sound per replay move')
     el('flip').click()
     el('navigation').lastElementChild.click()
     assert(game.cursor===game.latest && flipped && !replay.timer,'playback, navigation and flip')

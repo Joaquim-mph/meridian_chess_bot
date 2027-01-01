@@ -350,6 +350,7 @@ function play(move) {
   cancelDrag()
   unselect()
   game.push(move,Math.round(increment*1000))
+  playMoveSound(game.frame.move)
   state='running'
   const result=terminal(game)
   if (result) return end(result)
@@ -385,7 +386,9 @@ function navigate(index) {
   if (state==='setup') return
   if (replay) tournaments.stopPlayback()
   pause()
+  const previous=game.cursor
   game.cursor=Math.min(game.latest,Math.max(0,index))
+  if (game.cursor!==previous) playMoveSound(game.frames[Math.max(previous,game.cursor)].move)
   unselect()
   turn()
 }
@@ -551,6 +554,12 @@ el('restart').onclick=()=>{
   })
 }
 el('flip').onclick=()=>{ manualFlip=true;flipped=!flipped;cancelDrag();render() }
+el('sound').onclick=()=>{
+  const button=el('sound')
+  const enabled=button.getAttribute('aria-pressed')!=='true'
+  button.setAttribute('aria-pressed',String(enabled))
+  button.innerHTML=icon(enabled?'speaker':'muted')
+}
 el('toggle').onclick=()=>{ live=!live;analyze() }
 el('import').onclick=()=>transfer(true)
 el('export').onclick=()=>transfer(false)

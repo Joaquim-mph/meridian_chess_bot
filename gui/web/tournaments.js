@@ -512,6 +512,7 @@ const tournaments = (() => {
     if (game.cursor === game.latest) game.cursor = 0
     replay.timer = setInterval(() => {
       game.cursor++
+      playMoveSound(game.frame.move)
       if (game.cursor === game.latest) stopPlayback()
       render()
     },800)

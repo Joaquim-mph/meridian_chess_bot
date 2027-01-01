@@ -55,7 +55,7 @@ script+='const BOTS='+json.dumps(players).replace('<','\\u003c')+';\n'
 script+='const {Chess,SQUARES}=(()=>{\n'+chess+'\nreturn {Chess,SQUARES}})();\n'
 rules=script+web('game.js')+'\n'
 (res/'tournament.js').write_text(rules+'const engines=[MERIDIAN,...BOTS];\n'+Path('gui/tournament.js').read_text())
-script=rules+'\n'.join(web(name+'.js') for name in ('art','app','tournaments'))
+script=rules+'\n'.join(web(name+'.js') for name in ('art','sound','app','tournaments'))
 page=web('index.html').replace('/* STYLE */',web('style.css')+web('tournaments.css')).replace('/* SCRIPT */',script)
 (res/'index.html').write_text(page)
 with (app/'Info.plist').open('wb') as f:

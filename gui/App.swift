@@ -25,6 +25,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         NSApp.mainMenu = menu
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        // The first move can come from an engine, outside a user gesture.
+        config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self, name:"native")
         let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width:1280,height:860)
         let rect = NSRect(x:0,y:0,width:min(1240,screen.width-40),height:min(880,screen.height-60))
